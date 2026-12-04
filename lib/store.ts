@@ -1,0 +1,27 @@
+// Upstash Redis (free tier, REST). Add via Vercel Marketplace → env vars auto-set.
+import type { Analysis } from "./analyze";
+
+export type Project = {
+  id: string; owner: string; repo: string; url: string; sha: string; branch: string;
+  paths: string[]; analysis: Analysis; provider: string;
+  vision: string; answers: Record<string, string>;
+  history: { at: string; sha: string; summary: string }[]; updated: string;
+};
+
+async function cmd(...a: (string | number)[]) {
+  const url = process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.KV_REST_API_TOKEN;
+  if (!url || !token) throw new Error("Storage not configured (Upstash env vars)");
+  const r = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(a), cache: "no-store" });
+  const j = await r.json();
+  if (j.error) throw new Error(j.error);
+  return j.result;
+}
+export async function save(p: Project) { await cmd("SET", `proj:${p.id}`, JSON.stringify(p)); await cmd("SADD", "proj:ids", p.id); }
+export async function get(id: string): Promise<Project | null> { const v = await cmd("GET", `proj:${id}`); return v ? JSON.parse(v) : null; }
+export async function list(): Promise<Project[]> {
+  const ids: string[] = await cmd("SMEMBERS", "proj:ids");
+  if (!ids?.length) return [];
+  const vals: (string | null)[] = await cmd("MGET", ...ids.map((i) => `proj:${i}`));
+  return vals.filter(Boolean).map((v) => JSON.parse(v as string)).sort((a, b) => b.updated.localeCompare(a.updated));
+}
