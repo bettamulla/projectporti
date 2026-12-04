@@ -11,7 +11,7 @@ export type Project = {
 async function cmd(...a: (string | number)[]) {
   const url = process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.KV_REST_API_TOKEN;
-  if (!url || !token) throw new Error("Storage not configured (Upstash env vars)");
+  if (!url || !token || !/^https?:\/\//.test(url)) throw new Error("Storage not configured (set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN)");
   const r = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(a), cache: "no-store" });
   const j = await r.json();
   if (j.error) throw new Error(j.error);
