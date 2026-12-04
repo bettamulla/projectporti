@@ -1,4 +1,4 @@
-// Auto-chain: tries each provider in order, falls through on any failure.
+﻿// Auto-chain: tries each provider in order, falls through on any failure.
 // Both speak the OpenAI chat format, so adding a provider = one line.
 
 type Provider = { name: string; base: string; key?: string; model: string };
@@ -40,5 +40,5 @@ export async function chat(messages: Msg[]): Promise<{ text: string; provider: s
       errors.push(`${p.name}: ${e.message?.slice(0, 200)}`);
     }
   }
-  throw new Error(`All providers failed → ${errors.join(" | ")}`);
+  throw new Error(`All providers failed ��' ${errors.join(" | ")}`);
 }

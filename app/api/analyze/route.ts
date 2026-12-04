@@ -1,4 +1,4 @@
-import { chat } from "@/lib/llm";
+﻿import { chat } from "@/lib/llm";
 
 export const maxDuration = 60;
 
