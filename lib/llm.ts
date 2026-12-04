@@ -8,13 +8,19 @@ const CHAIN: Provider[] = [
     name: "gemini",
     base: "https://generativelanguage.googleapis.com/v1beta/openai",
     key: process.env.GEMINI_API_KEY,
-    model: process.env.GEMINI_MODEL ?? "gemini-2.5-flash",
+    model: process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite",
   },
   {
     name: "groq",
     base: "https://api.groq.com/openai/v1",
     key: process.env.GROQ_API_KEY,
     model: process.env.GROQ_MODEL ?? "openai/gpt-oss-120b",
+  },
+  {
+    name: "openrouter",
+    base: "https://openrouter.ai/api/v1",
+    key: process.env.OPENROUTER_API_KEY,
+    model: process.env.OPENROUTER_MODEL ?? "openrouter/free",
   },
 ];
 
