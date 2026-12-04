@@ -1,0 +1,44 @@
+// Auto-chain: tries each provider in order, falls through on any failure.
+// Both speak the OpenAI chat format, so adding a provider = one line.
+
+type Provider = { name: string; base: string; key?: string; model: string };
+
+const CHAIN: Provider[] = [
+  {
+    name: "gemini",
+    base: "https://generativelanguage.googleapis.com/v1beta/openai",
+    key: process.env.GEMINI_API_KEY,
+    model: process.env.GEMINI_MODEL ?? "gemini-2.5-flash",
+  },
+  {
+    name: "groq",
+    base: "https://api.groq.com/openai/v1",
+    key: process.env.GROQ_API_KEY,
+    model: process.env.GROQ_MODEL ?? "openai/gpt-oss-120b",
+  },
+];
+
+export type Msg = { role: "system" | "user" | "assistant"; content: string };
+
+export async function chat(messages: Msg[]): Promise<{ text: string; provider: string }> {
+  const errors: string[] = [];
+  for (const p of CHAIN) {
+    if (!p.key) { errors.push(`${p.name}: no key`); continue; }
+    try {
+      const res = await fetch(`${p.base}/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${p.key}` },
+        body: JSON.stringify({ model: p.model, messages, temperature: 0.3 }),
+        signal: AbortSignal.timeout(45_000),
+      });
+      if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+      const data = await res.json();
+      const text = data?.choices?.[0]?.message?.content;
+      if (!text) throw new Error("empty response");
+      return { text, provider: p.name };
+    } catch (e: any) {
+      errors.push(`${p.name}: ${e.message?.slice(0, 200)}`);
+    }
+  }
+  throw new Error(`All providers failed → ${errors.join(" | ")}`);
+}
