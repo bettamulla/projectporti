@@ -5,6 +5,12 @@ type Provider = { name: string; base: string; key?: string; model: string };
 
 const CHAIN: Provider[] = [
   {
+    name: "nvidia",
+    base: "https://integrate.api.nvidia.com/v1",
+    key: process.env.NVIDIA_API_KEY,
+    model: process.env.NVIDIA_MODEL ?? "meta/llama-3.3-70b-instruct",
+  },
+  {
     name: "gemini",
     base: "https://generativelanguage.googleapis.com/v1beta/openai",
     key: process.env.GEMINI_API_KEY,
