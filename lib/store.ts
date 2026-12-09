@@ -14,9 +14,15 @@ export type Project = {
 };
 
 async function cmd(...a: (string | number)[]) {
-  const url = process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.KV_REST_API_TOKEN;
-  if (!url || !token || !/^https?:\/\//.test(url)) throw new Error("Storage not configured (set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN)");
+  const urlRaw = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || "";
+  const tokenRaw = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || "";
+  const url = urlRaw.trim();
+  const token = tokenRaw.trim();
+  const missing: string[] = [];
+  if (!url) missing.push("UPSTASH_REDIS_REST_URL (or KV_REST_API_URL)");
+  if (!token) missing.push("UPSTASH_REDIS_REST_TOKEN (or KV_REST_API_TOKEN)");
+  if (url && !/^https?:\/\//.test(url)) missing.push("URL is not a valid http(s) URL");
+  if (missing.length) throw new Error(`Storage not configured: ${missing.join(", ")}`);
   const r = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(a), cache: "no-store" });
   const j = await r.json();
   if (j.error) throw new Error(j.error);
