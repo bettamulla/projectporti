@@ -32,7 +32,11 @@ export async function POST(_: Request, { params }: Ctx) {
     const p = await get((await params).id);
     if (!p) return err({ message: "Not found" }, 404);
     const head = (await snapshot(p.owner, p.repo)).sha;
-    if (head === p.sha) return Response.json({ ...p, unchanged: true });
+    if (head === p.sha) {
+      const ready = { ...p, status: "ready" as const, statusMessage: "Up to date", error: undefined, updated: new Date().toISOString() };
+      await save(ready);
+      return Response.json({ ...ready, unchanged: true });
+    }
     return Response.json(await run(p.owner, p.repo, p));
   } catch (e) { return err(e); }
 }

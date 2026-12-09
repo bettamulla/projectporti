@@ -1,21 +1,41 @@
 import { snapshot } from "./github";
 import { analyze } from "./analyze";
-import { save, type Project } from "./store";
+import { save, type Project, type ProjectStatus } from "./store";
+
+const emptyAnalysis = { summary: "", stack: [], inferred_vision: "", verify: [], feedback: { strengths: [], gaps: [], next: [] } };
 
 export async function run(owner: string, repo: string, existing?: Project) {
-  const s = await snapshot(owner, repo);
-  const { analysis, provider } = await analyze({
-    name: repo, description: s.description, files: s.files,
-    vision: existing?.vision, answers: existing?.answers, prev: existing?.analysis.summary,
-  });
-  const history = existing
-    ? [{ at: existing.updated, sha: existing.sha, summary: existing.analysis.summary }, ...existing.history].slice(0, 20)
-    : [];
-  const p: Project = {
-    id: `${owner}__${repo}`.toLowerCase(), owner, repo, url: `https://github.com/${owner}/${repo}`,
-    sha: s.sha, branch: s.branch, paths: s.paths, analysis, provider,
-    vision: existing?.vision ?? "", answers: existing?.answers ?? {}, history, updated: new Date().toISOString(),
+  const id = `${owner}__${repo}`.toLowerCase();
+  const base: Project = existing ?? {
+    id, owner, repo, url: `https://github.com/${owner}/${repo}`,
+    sha: "", branch: "", paths: [], analysis: emptyAnalysis, provider: "",
+    vision: "", answers: {}, history: [], updated: new Date().toISOString(),
   };
-  await save(p);
-  return p;
+  const mark = async (status: ProjectStatus, statusMessage: string, extra: Partial<Project> = {}) => {
+    const p: Project = { ...base, ...extra, status, statusMessage, error: status === "error" ? statusMessage : undefined, updated: new Date().toISOString() };
+    await save(p);
+    return p;
+  };
+  try {
+    await mark(existing ? "syncing" : "importing", existing ? "Syncing with GitHub..." : "Importing repository...");
+    const s = await snapshot(owner, repo);
+    await mark("analyzing", "Analyzing codebase...", { sha: s.sha, branch: s.branch, paths: s.paths });
+    const { analysis, provider } = await analyze({
+      name: repo, description: s.description, files: s.files,
+      vision: base.vision, answers: base.answers, prev: existing?.analysis.summary,
+    });
+    const history = existing
+      ? [{ at: existing.updated, sha: existing.sha, summary: existing.analysis.summary }, ...existing.history].slice(0, 20)
+      : [];
+    const p: Project = {
+      ...base,
+      sha: s.sha, branch: s.branch, paths: s.paths, analysis, provider,
+      history, status: "ready", statusMessage: "Feedback ready", error: undefined, updated: new Date().toISOString(),
+    };
+    await save(p);
+    return p;
+  } catch (e: any) {
+    await mark("error", e?.message ?? "Failed");
+    throw e;
+  }
 }

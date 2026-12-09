@@ -1,11 +1,16 @@
 // Upstash Redis (free tier, REST). Add via Vercel Marketplace → env vars auto-set.
 import type { Analysis } from "./analyze";
 
+export type ProjectStatus = "idle" | "importing" | "analyzing" | "syncing" | "ready" | "error";
+
 export type Project = {
   id: string; owner: string; repo: string; url: string; sha: string; branch: string;
   paths: string[]; analysis: Analysis; provider: string;
   vision: string; answers: Record<string, string>;
   history: { at: string; sha: string; summary: string }[]; updated: string;
+  status?: ProjectStatus;
+  statusMessage?: string;
+  error?: string;
 };
 
 async function cmd(...a: (string | number)[]) {

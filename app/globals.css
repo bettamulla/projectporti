@@ -27,3 +27,9 @@ ul.plain{margin:.25rem 0;padding-left:1.1rem}
 .files button{display:block;background:none;border:0;color:var(--accent);padding:.1rem 0;font:.85rem ui-monospace,monospace;text-align:left;font-weight:400}
 pre{background:var(--card);border:1px solid var(--line);padding:1rem;overflow:auto;font-size:.82rem;line-height:1.5;max-height:420px}
 @media(max-width:800px){.app{grid-template-columns:1fr}.rail{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}}
+
+.status{display:inline-block;font:.72rem/1.2 var(--head),system-ui,sans-serif;padding:.15rem .5rem;border-radius:99px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.status.ok{border-color:#7a9a7a;color:#3f6a3f;background:rgba(63,106,63,.08)}
+.status.busy{border-color:#b89b5a;color:#8a6a1f;background:rgba(138,106,31,.08)}
+.status.err{border-color:#c97a6a;color:var(--warn);background:rgba(164,71,31,.08)}
+@media (prefers-color-scheme:dark){.status.ok{color:#9bc79b;border-color:#4f7a4f;background:rgba(155,199,155,.08)}.status.busy{color:#e3c77a;border-color:#8a6a2a;background:rgba(227,199,122,.08)}}
