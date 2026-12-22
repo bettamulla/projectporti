@@ -31,17 +31,48 @@ const toProject = (r: Row): Project => ({
 });
 
 let pool: pg.Pool | null = null;
+let ready: Promise<void> | null = null;
+
+async function init(client: pg.PoolClient) {
+  await client.query(`create table if not exists public.projects (
+    id text primary key,
+    owner text not null,
+    repo text not null,
+    url text not null,
+    sha text not null default '',
+    branch text not null default '',
+    paths jsonb not null default '[]'::jsonb,
+    analysis jsonb not null default '{}'::jsonb,
+    provider text not null default '',
+    vision text not null default '',
+    answers jsonb not null default '{}'::jsonb,
+    history jsonb not null default '[]'::jsonb,
+    updated timestamptz not null default now(),
+    status text not null default 'ready',
+    status_message text not null default '',
+    error text
+  )`);
+}
+
 function db() {
   const connectionString = (process.env.DATABASE_URL || "").trim();
   if (!connectionString || !/^postgres(ql)?:\/\//i.test(connectionString)) {
     throw new Error("Storage not configured: set DATABASE_URL to a postgresql:// connection string");
   }
   if (!pool) pool = new pg.Pool({ connectionString, ssl: { rejectUnauthorized: false }, max: 3 });
-  return pool;
+  if (!ready) {
+    ready = (async () => {
+      const c = await pool!.connect();
+      try { await init(c); } finally { c.release(); }
+    })().catch((e) => { ready = null; throw e; });
+  }
+  return { pool, ready };
 }
 
 export async function save(p: Project) {
-  await db().query(
+  const { pool, ready } = db();
+  await ready;
+  await pool.query(
     `insert into public.projects
       (id, owner, repo, url, sha, branch, paths, analysis, provider, vision, answers, history, updated, status, status_message, error)
      values ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,$11::jsonb,$12::jsonb,$13,$14,$15,$16)
@@ -57,11 +88,15 @@ export async function save(p: Project) {
 }
 
 export async function get(id: string): Promise<Project | null> {
-  const r = await db().query<Row>("select * from public.projects where id = $1", [id]);
+  const { pool, ready } = db();
+  await ready;
+  const r = await pool.query<Row>("select * from public.projects where id = $1", [id]);
   return r.rows[0] ? toProject(r.rows[0]) : null;
 }
 
 export async function list(): Promise<Project[]> {
-  const r = await db().query<Row>("select * from public.projects order by updated desc");
+  const { pool, ready } = db();
+  await ready;
+  const r = await pool.query<Row>("select * from public.projects order by updated desc");
   return r.rows.map(toProject);
 }
