@@ -40,8 +40,8 @@ export async function chat(messages: Msg[]): Promise<{ text: string; provider: s
       const res = await fetch(`${p.base}/chat/completions`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${p.key}` },
-        body: JSON.stringify({ model: p.model, messages, temperature: 0.3 }),
-        signal: AbortSignal.timeout(45_000),
+        body: JSON.stringify({ model: p.model, messages, temperature: 0.3, max_tokens: 1500 }),
+        signal: AbortSignal.timeout(90_000),
       });
       if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
       const data = await res.json();
