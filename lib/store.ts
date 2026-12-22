@@ -1,4 +1,5 @@
-// Supabase Postgres via PostgREST (service-role key, server-side only).
+// Postgres via node-postgres using DATABASE_URL (works with Supabase, Neon, etc.).
+import pg from "pg";
 import type { Analysis } from "./analyze";
 
 export type ProjectStatus = "idle" | "importing" | "analyzing" | "syncing" | "ready" | "error";
@@ -17,7 +18,7 @@ type Row = {
   id: string; owner: string; repo: string; url: string; sha: string; branch: string;
   paths: string[]; analysis: Analysis; provider: string;
   vision: string; answers: Record<string, string>;
-  history: { at: string; sha: string; summary: string }[]; updated: string;
+  history: { at: string; sha: string; summary: string }[]; updated: Date | string;
   status: ProjectStatus; status_message: string; error: string | null;
 };
 
@@ -25,52 +26,42 @@ const toProject = (r: Row): Project => ({
   id: r.id, owner: r.owner, repo: r.repo, url: r.url, sha: r.sha, branch: r.branch,
   paths: r.paths ?? [], analysis: r.analysis, provider: r.provider ?? "",
   vision: r.vision ?? "", answers: r.answers ?? {}, history: r.history ?? [],
-  updated: r.updated, status: r.status ?? "ready", statusMessage: r.status_message ?? "",
-  error: r.error ?? undefined,
+  updated: r.updated instanceof Date ? r.updated.toISOString() : String(r.updated),
+  status: r.status ?? "ready", statusMessage: r.status_message ?? "", error: r.error ?? undefined,
 });
 
-const toRow = (p: Project) => ({
-  id: p.id, owner: p.owner, repo: p.repo, url: p.url, sha: p.sha, branch: p.branch,
-  paths: p.paths ?? [], analysis: p.analysis, provider: p.provider ?? "",
-  vision: p.vision ?? "", answers: p.answers ?? {}, history: p.history ?? [],
-  updated: p.updated, status: p.status ?? "ready",
-  status_message: p.statusMessage ?? "", error: p.error ?? null,
-});
-
-function config() {
-  const url = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim().replace(/\/+$/, "");
-  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "").trim();
-  const missing: string[] = [];
-  if (!url) missing.push("SUPABASE_URL");
-  else if (!/^https?:\/\//.test(url)) missing.push("SUPABASE_URL is not a valid http(s) URL");
-  if (!key) missing.push("SUPABASE_SERVICE_ROLE_KEY");
-  if (missing.length) throw new Error(`Storage not configured: ${missing.join(", ")}`);
-  return { base: `${url}/rest/v1/projects`, headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" } };
+let pool: pg.Pool | null = null;
+function db() {
+  const connectionString = (process.env.DATABASE_URL || "").trim();
+  if (!connectionString || !/^postgres(ql)?:\/\//i.test(connectionString)) {
+    throw new Error("Storage not configured: set DATABASE_URL to a postgresql:// connection string");
+  }
+  if (!pool) pool = new pg.Pool({ connectionString, ssl: { rejectUnauthorized: false }, max: 3 });
+  return pool;
 }
 
 export async function save(p: Project) {
-  const { base, headers } = config();
-  const r = await fetch(base, {
-    method: "POST",
-    headers: { ...headers, Prefer: "resolution=merge-duplicates,return=minimal" },
-    body: JSON.stringify(toRow(p)),
-    cache: "no-store",
-  });
-  if (!r.ok) throw new Error(`Supabase save failed: ${r.status} ${await r.text()}`);
+  await db().query(
+    `insert into public.projects
+      (id, owner, repo, url, sha, branch, paths, analysis, provider, vision, answers, history, updated, status, status_message, error)
+     values ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,$11::jsonb,$12::jsonb,$13,$14,$15,$16)
+     on conflict (id) do update set
+      owner=excluded.owner, repo=excluded.repo, url=excluded.url, sha=excluded.sha, branch=excluded.branch,
+      paths=excluded.paths, analysis=excluded.analysis, provider=excluded.provider, vision=excluded.vision,
+      answers=excluded.answers, history=excluded.history, updated=excluded.updated,
+      status=excluded.status, status_message=excluded.status_message, error=excluded.error`,
+    [p.id, p.owner, p.repo, p.url, p.sha, p.branch, JSON.stringify(p.paths ?? []), JSON.stringify(p.analysis),
+     p.provider ?? "", p.vision ?? "", JSON.stringify(p.answers ?? {}), JSON.stringify(p.history ?? []),
+     p.updated, p.status ?? "ready", p.statusMessage ?? "", p.error ?? null]
+  );
 }
 
 export async function get(id: string): Promise<Project | null> {
-  const { base, headers } = config();
-  const r = await fetch(`${base}?id=eq.${encodeURIComponent(id)}&select=*`, { headers, cache: "no-store" });
-  if (!r.ok) throw new Error(`Supabase get failed: ${r.status} ${await r.text()}`);
-  const rows: Row[] = await r.json();
-  return rows[0] ? toProject(rows[0]) : null;
+  const r = await db().query<Row>("select * from public.projects where id = $1", [id]);
+  return r.rows[0] ? toProject(r.rows[0]) : null;
 }
 
 export async function list(): Promise<Project[]> {
-  const { base, headers } = config();
-  const r = await fetch(`${base}?select=*&order=updated.desc`, { headers, cache: "no-store" });
-  if (!r.ok) throw new Error(`Supabase list failed: ${r.status} ${await r.text()}`);
-  const rows: Row[] = await r.json();
-  return rows.map(toProject).sort((a, b) => b.updated.localeCompare(a.updated));
+  const r = await db().query<Row>("select * from public.projects order by updated desc");
+  return r.rows.map(toProject);
 }
