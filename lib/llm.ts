@@ -8,7 +8,7 @@ const CHAIN: Provider[] = [
     name: "nvidia",
     base: "https://integrate.api.nvidia.com/v1",
     key: process.env.NVIDIA_API_KEY,
-    model: process.env.NVIDIA_MODEL ?? "meta/llama-3.3-70b-instruct",
+    model: process.env.NVIDIA_MODEL ?? "z-ai/glm-5.3-flash",
   },
   {
     name: "gemini",
