@@ -11,7 +11,7 @@ export async function analyze(o: {
   vision?: string; answers?: Record<string, string>; prev?: string;
 }) {
   // Keep the prompt small so free-tier endpoints respond well within the timeout.
-  const ctx = o.files.slice(0, 12).map((f) => `### ${f.path}\n${f.content.slice(0, 1200)}`).join("\n\n").slice(0, 14000);
+  const ctx = o.files.slice(0, 10).map((f) => `### ${f.path}\n${f.content.slice(0, 1000)}`).join("\n\n").slice(0, 10000);
   const verified = Object.entries(o.answers ?? {}).filter(([, a]) => a?.trim()).map(([q, a]) => `Q: ${q}\nA: ${a}`).join("\n");
   const { text, provider } = await chat([
     {
