@@ -4,6 +4,7 @@ create table if not exists public.projects (
   owner text not null,
   repo text not null,
   url text not null,
+  description text not null default '',
   sha text not null default '',
   branch text not null default '',
   paths jsonb not null default '[]'::jsonb,

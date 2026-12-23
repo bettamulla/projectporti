@@ -5,7 +5,7 @@ import type { Analysis } from "./analyze";
 export type ProjectStatus = "idle" | "importing" | "analyzing" | "syncing" | "ready" | "error";
 
 export type Project = {
-  id: string; owner: string; repo: string; url: string; sha: string; branch: string;
+  id: string; owner: string; repo: string; url: string; description?: string; sha: string; branch: string;
   paths: string[]; analysis: Analysis; provider: string;
   vision: string; answers: Record<string, string>;
   history: { at: string; sha: string; summary: string }[]; updated: string;
@@ -15,7 +15,7 @@ export type Project = {
 };
 
 type Row = {
-  id: string; owner: string; repo: string; url: string; sha: string; branch: string;
+  id: string; owner: string; repo: string; url: string; description: string | null; sha: string; branch: string;
   paths: string[]; analysis: Analysis; provider: string;
   vision: string; answers: Record<string, string>;
   history: { at: string; sha: string; summary: string }[]; updated: Date | string;
@@ -23,7 +23,7 @@ type Row = {
 };
 
 const toProject = (r: Row): Project => ({
-  id: r.id, owner: r.owner, repo: r.repo, url: r.url, sha: r.sha, branch: r.branch,
+  id: r.id, owner: r.owner, repo: r.repo, url: r.url, description: r.description ?? "", sha: r.sha, branch: r.branch,
   paths: r.paths ?? [], analysis: r.analysis, provider: r.provider ?? "",
   vision: r.vision ?? "", answers: r.answers ?? {}, history: r.history ?? [],
   updated: r.updated instanceof Date ? r.updated.toISOString() : String(r.updated),
@@ -39,6 +39,7 @@ async function init(client: pg.PoolClient) {
     owner text not null,
     repo text not null,
     url text not null,
+    description text not null default '',
     sha text not null default '',
     branch text not null default '',
     paths jsonb not null default '[]'::jsonb,
@@ -52,6 +53,8 @@ async function init(client: pg.PoolClient) {
     status_message text not null default '',
     error text
   )`);
+  // Additive migration for databases created before the description column existed.
+  await client.query(`alter table public.projects add column if not exists description text not null default ''`);
 }
 
 function db() {
@@ -74,14 +77,15 @@ export async function save(p: Project) {
   await ready;
   await pool.query(
     `insert into public.projects
-      (id, owner, repo, url, sha, branch, paths, analysis, provider, vision, answers, history, updated, status, status_message, error)
-     values ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,$11::jsonb,$12::jsonb,$13,$14,$15,$16)
+      (id, owner, repo, url, description, sha, branch, paths, analysis, provider, vision, answers, history, updated, status, status_message, error)
+     values ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10,$11,$12::jsonb,$13::jsonb,$14,$15,$16,$17)
      on conflict (id) do update set
-      owner=excluded.owner, repo=excluded.repo, url=excluded.url, sha=excluded.sha, branch=excluded.branch,
+      owner=excluded.owner, repo=excluded.repo, url=excluded.url, description=excluded.description,
+      sha=excluded.sha, branch=excluded.branch,
       paths=excluded.paths, analysis=excluded.analysis, provider=excluded.provider, vision=excluded.vision,
       answers=excluded.answers, history=excluded.history, updated=excluded.updated,
       status=excluded.status, status_message=excluded.status_message, error=excluded.error`,
-    [p.id, p.owner, p.repo, p.url, p.sha, p.branch, JSON.stringify(p.paths ?? []), JSON.stringify(p.analysis),
+    [p.id, p.owner, p.repo, p.url, p.description ?? "", p.sha, p.branch, JSON.stringify(p.paths ?? []), JSON.stringify(p.analysis),
      p.provider ?? "", p.vision ?? "", JSON.stringify(p.answers ?? {}), JSON.stringify(p.history ?? []),
      p.updated, p.status ?? "ready", p.statusMessage ?? "", p.error ?? null]
   );

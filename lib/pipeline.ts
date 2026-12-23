@@ -7,7 +7,7 @@ const emptyAnalysis = { summary: "", stack: [], inferred_vision: "", verify: [],
 export async function run(owner: string, repo: string, existing?: Project) {
   const id = `${owner}__${repo}`.toLowerCase();
   const base: Project = existing ?? {
-    id, owner, repo, url: `https://github.com/${owner}/${repo}`,
+    id, owner, repo, url: `https://github.com/${owner}/${repo}`, description: "",
     sha: "", branch: "", paths: [], analysis: emptyAnalysis, provider: "",
     vision: "", answers: {}, history: [], updated: new Date().toISOString(),
   };
@@ -19,7 +19,7 @@ export async function run(owner: string, repo: string, existing?: Project) {
   try {
     await mark(existing ? "syncing" : "importing", existing ? "Syncing with GitHub..." : "Importing repository...");
     const s = await snapshot(owner, repo);
-    await mark("analyzing", "Analyzing codebase...", { sha: s.sha, branch: s.branch, paths: s.paths });
+    await mark("analyzing", "Analyzing codebase...", { sha: s.sha, branch: s.branch, paths: s.paths, description: s.description });
     const { analysis, provider } = await analyze({
       name: repo, description: s.description, files: s.files,
       vision: base.vision, answers: base.answers, prev: existing?.analysis.summary,
@@ -29,7 +29,7 @@ export async function run(owner: string, repo: string, existing?: Project) {
       : [];
     const p: Project = {
       ...base,
-      sha: s.sha, branch: s.branch, paths: s.paths, analysis, provider,
+      sha: s.sha, branch: s.branch, paths: s.paths, description: s.description, analysis, provider,
       history, status: "ready", statusMessage: "Feedback ready", error: undefined, updated: new Date().toISOString(),
     };
     await save(p);

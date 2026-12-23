@@ -11,6 +11,8 @@ const api = async (url: string, init?: RequestInit) => {
 
 const day = (iso?: string) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "n/a");
 const time = (iso?: string) => (iso ? new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "n/a");
+const repoUrl = (p: P) => p?.url || (p?.owner && p?.repo ? `https://github.com/${p.owner}/${p.repo}` : "");
+const brief = (p: P) => p?.analysis?.summary || p?.description || "";
 
 export default function Home() {
   const [projects, setProjects] = useState<P[]>([]);
@@ -29,7 +31,7 @@ export default function Home() {
       if (!cur) return cur;
       const next = list.find((p: P) => p.id === cur.id);
       if (!next) return cur;
-      return { ...cur, status: next.status, statusMessage: next.statusMessage, error: next.error, updated: next.updated, sha: next.sha, fileCount: next.fileCount };
+      return { ...cur, status: next.status, statusMessage: next.statusMessage, error: next.error, updated: next.updated, sha: next.sha, fileCount: next.fileCount, description: next.description };
     });
   }).catch((e) => setErr(e.message));
 
@@ -66,6 +68,11 @@ export default function Home() {
   const view = (path: string) => wrap("Opening", async () => setFile(await api(`/api/projects/${active.id}?file=${encodeURIComponent(path)}`)));
 
   const a = active?.analysis;
+  const hasSummary = !!a?.summary;
+  const hasVision = !!(a?.inferred_vision || (a?.verify || []).length);
+  const hasFeedback = !!(a?.feedback && (a.feedback.strengths?.length || a.feedback.gaps?.length || a.feedback.next?.length));
+  const hasReading = hasSummary || hasVision || hasFeedback;
+
   return (
     <div className="app">
       <aside className="rail" aria-label="Projects">
@@ -94,7 +101,7 @@ export default function Home() {
                   <span className={`status ${statusTone(p)}`}>{statusLabel(p)}</span>
                 </span>
                 <span className="project-owner">{p.owner}</span>
-                <span className="project-desc">{p.analysis?.summary || "Not analysed yet."}</span>
+                <span className="project-desc">{brief(p) || "Not analysed yet."}</span>
                 <span className="project-foot">
                   <span className="num">{p.fileCount != null ? `${p.fileCount} files` : "no files"}</span>
                   <time dateTime={p.updated}>{day(p.updated)}</time>
@@ -117,7 +124,11 @@ export default function Home() {
 
         {active && (<>
           <header className="project-head">
-            <h1>{active.repo}</h1>
+            <div className="project-title">
+              <h1>{active.repo}</h1>
+              {repoUrl(active) && <a className="project-link" href={repoUrl(active)} target="_blank" rel="noreferrer">{repoUrl(active).replace(/^https?:\/\//, "")}</a>}
+              {brief(active) && <p className="project-brief">{brief(active)}</p>}
+            </div>
             <button className="btn btn-ghost" onClick={sync} disabled={!!busy}>{busy === "Syncing" ? "Syncing..." : "Sync with GitHub"}</button>
           </header>
 
@@ -133,16 +144,25 @@ export default function Home() {
           {active.error && <p className="err" role="alert">{active.error}</p>}
           {note && <p className="note">{note}</p>}
 
-          {a?.summary ? (<>
+          {!hasReading && (
+            <section className="panel">
+              <h2>No feedback yet</h2>
+              <p>{statusLabel(active)}. Use Sync with GitHub to read this repository and write its brief.</p>
+            </section>
+          )}
+
+          {hasSummary && (
             <section className="panel">
               <h2>Summary</h2>
               <p>{a.summary}</p>
               <ul className="tags">{(a.stack || []).map((s: string) => <li key={s}>{s}</li>)}</ul>
             </section>
+          )}
 
+          {hasVision && (
             <section className="panel">
               <h2>Is this the vision?</h2>
-              <p className="vision">{a.inferred_vision}</p>
+              {a.inferred_vision && <p className="vision">{a.inferred_vision}</p>}
               <div className="q">
                 <label htmlFor="vision">Correct it in your own words</label>
                 <textarea id="vision" value={vision} onChange={(e) => setVision(e.target.value)} />
@@ -155,7 +175,9 @@ export default function Home() {
               ))}
               <button className="btn btn-primary" onClick={confirm} disabled={!!busy}>{busy === "Assessing" ? "Assessing..." : "Confirm and reassess"}</button>
             </section>
+          )}
 
+          {hasFeedback && (
             <section className="panel">
               <h2>Feedback</h2>
               <div className="feedback">
@@ -167,36 +189,38 @@ export default function Home() {
                 ))}
               </div>
             </section>
+          )}
 
-            <section className="panel">
-              <h2>Files ({(active.paths || []).length})</h2>
-              <ul className="files">{(active.paths || []).slice(0, 80).map((f: string) => <li key={f}><button onClick={() => view(f)}>{f}</button></li>)}</ul>
-              {file && (
-                <div className="file-view">
-                  <h3>{file.path}</h3>
-                  <pre>{file.content}</pre>
-                </div>
-              )}
-            </section>
-
-            {(active.history || []).length > 0 && (
-              <section className="panel">
-                <h2>Earlier readings</h2>
-                <table className="history">
-                  <thead><tr><th scope="col">Date</th><th scope="col">Commit</th><th scope="col">Summary</th></tr></thead>
-                  <tbody>
-                    {(active.history || []).map((h: any) => (
-                      <tr key={h.at}>
-                        <td><time dateTime={h.at}>{day(h.at)}</time></td>
-                        <td className="num">{h.sha.slice(0, 7)}</td>
-                        <td>{h.summary}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </section>
+          <section className="panel">
+            <h2>Files ({(active.paths || []).length})</h2>
+            {(active.paths || []).length === 0
+              ? <p className="meta">No files recorded yet.</p>
+              : <ul className="files">{(active.paths || []).slice(0, 80).map((f: string) => <li key={f}><button onClick={() => view(f)}>{f}</button></li>)}</ul>}
+            {file && (
+              <div className="file-view">
+                <h3>{file.path}</h3>
+                <pre>{file.content}</pre>
+              </div>
             )}
-          </>) : <p className="meta">{statusLabel(active) || "No analysis yet."}</p>}
+          </section>
+
+          {(active.history || []).length > 0 && (
+            <section className="panel">
+              <h2>Earlier readings</h2>
+              <table className="history">
+                <thead><tr><th scope="col">Date</th><th scope="col">Commit</th><th scope="col">Summary</th></tr></thead>
+                <tbody>
+                  {(active.history || []).map((h: any) => (
+                    <tr key={h.at}>
+                      <td><time dateTime={h.at}>{day(h.at)}</time></td>
+                      <td className="num">{h.sha.slice(0, 7)}</td>
+                      <td>{h.summary}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
         </>)}
       </main>
     </div>
