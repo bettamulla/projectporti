@@ -32,16 +32,24 @@ const CHAIN: Provider[] = [
 
 export type Msg = { role: "system" | "user" | "assistant"; content: string };
 
+// Keep the whole chain inside the route's 60s platform limit.
+const TOTAL_BUDGET_MS = 45_000;
+const PER_PROVIDER_MS = 20_000;
+
 export async function chat(messages: Msg[]): Promise<{ text: string; provider: string }> {
   const errors: string[] = [];
+  const deadline = Date.now() + TOTAL_BUDGET_MS;
   for (const p of CHAIN) {
     if (!p.key) { errors.push(`${p.name}: no key`); continue; }
+    const remaining = deadline - Date.now();
+    if (remaining < 2_000) { errors.push(`${p.name}: skipped, time budget exhausted`); continue; }
+    const timeout = Math.min(PER_PROVIDER_MS, remaining);
     try {
       const res = await fetch(`${p.base}/chat/completions`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${p.key}` },
         body: JSON.stringify({ model: p.model, messages, temperature: 0.3, max_tokens: 1500 }),
-        signal: AbortSignal.timeout(90_000),
+        signal: AbortSignal.timeout(timeout),
       });
       if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
       const data = await res.json();

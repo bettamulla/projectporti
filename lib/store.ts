@@ -22,13 +22,27 @@ type Row = {
   status: ProjectStatus; status_message: string; error: string | null;
 };
 
-const toProject = (r: Row): Project => ({
-  id: r.id, owner: r.owner, repo: r.repo, url: r.url, description: r.description ?? "", sha: r.sha, branch: r.branch,
-  paths: r.paths ?? [], analysis: r.analysis, provider: r.provider ?? "",
-  vision: r.vision ?? "", answers: r.answers ?? {}, history: r.history ?? [],
-  updated: r.updated instanceof Date ? r.updated.toISOString() : String(r.updated),
-  status: r.status ?? "ready", statusMessage: r.status_message ?? "", error: r.error ?? undefined,
-});
+const IN_FLIGHT: ProjectStatus[] = ["importing", "analyzing", "syncing"];
+const STALE_MS = 5 * 60 * 1000;
+
+const toProject = (r: Row): Project => {
+  const updated = r.updated instanceof Date ? r.updated.toISOString() : String(r.updated);
+  let status: ProjectStatus = r.status ?? "ready";
+  let statusMessage = r.status_message ?? "";
+  let error = r.error ?? undefined;
+  // A killed request (platform timeout, server restart) never writes its own error.
+  if (IN_FLIGHT.includes(status) && Date.now() - new Date(updated).getTime() > STALE_MS) {
+    status = "error";
+    statusMessage = "Stalled";
+    error = "The analysis stopped responding. Use Sync with GitHub to retry.";
+  }
+  return {
+    id: r.id, owner: r.owner, repo: r.repo, url: r.url, description: r.description ?? "", sha: r.sha, branch: r.branch,
+    paths: r.paths ?? [], analysis: r.analysis, provider: r.provider ?? "",
+    vision: r.vision ?? "", answers: r.answers ?? {}, history: r.history ?? [],
+    updated, status, statusMessage, error,
+  };
+};
 
 let pool: pg.Pool | null = null;
 let ready: Promise<void> | null = null;

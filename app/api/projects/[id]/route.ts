@@ -26,13 +26,16 @@ export async function PATCH(req: Request, { params }: Ctx) {
   } catch (e) { return err(e); }
 }
 
-// Sync: only re-analyse if the repo changed.
+// Sync: re-analyse when the repo changed, the project has no reading, or its last run failed.
 export async function POST(_: Request, { params }: Ctx) {
   try {
     const p = await get((await params).id);
     if (!p) return err({ message: "Not found" }, 404);
+    if (["importing", "analyzing", "syncing"].includes(p.status ?? "")) {
+      return Response.json({ ...p, unchanged: true, statusMessage: p.statusMessage || "Analysis in progress" });
+    }
     const head = (await snapshot(p.owner, p.repo)).sha;
-    if (head === p.sha && p.analysis?.summary) {
+    if (head === p.sha && p.analysis?.summary && p.status !== "error") {
       const ready = { ...p, status: "ready" as const, statusMessage: "Up to date", error: undefined, updated: new Date().toISOString() };
       await save(ready);
       return Response.json({ ...ready, unchanged: true });
