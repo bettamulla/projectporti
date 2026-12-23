@@ -9,6 +9,9 @@ const api = async (url: string, init?: RequestInit) => {
   return j;
 };
 
+const day = (iso?: string) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "n/a");
+const time = (iso?: string) => (iso ? new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "n/a");
+
 export default function Home() {
   const [projects, setProjects] = useState<P[]>([]);
   const [active, setActive] = useState<P | null>(null);
@@ -38,7 +41,7 @@ export default function Home() {
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVis); };
   }, []);
 
-  const statusLabel = (p: P) => p.statusMessage || ({ importing: "Importing...", analyzing: "Analyzing...", syncing: "Syncing...", ready: "Feedback ready", error: "Error" } as any)[p.status] || "Feedback ready";
+  const statusLabel = (p: P) => p.statusMessage || ({ importing: "Importing", analyzing: "Analyzing", syncing: "Syncing", ready: "Ready", error: "Error" } as any)[p.status] || "Ready";
   const statusTone = (p: P) => p.status === "error" ? "err" : (p.status && p.status !== "ready" ? "busy" : "ok");
 
   const show = (p: P) => { setActive(p); setVision(p.vision ?? ""); setAnswers(p.answers ?? {}); setFile(null); setNote(""); };
@@ -65,61 +68,136 @@ export default function Home() {
   const a = active?.analysis;
   return (
     <div className="app">
-      <aside className="rail">
-        <h1>Portfolio</h1>
-        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="github.com/you/repo" aria-label="Repository URL" />
-        <div className="row"><button onClick={importRepo} disabled={!url || !!busy}>{busy === "Importing" ? "Importingâ€¦" : "Import repo"}</button></div>
-        {projects.length === 0 && <p className="meta">Nothing here yet. Paste a repo URL to import your first project.</p>}
-        {projects.map((p) => (
-          <button key={p.id} className={`item${active?.id === p.id ? " on" : ""}`} onClick={() => open(p.id)}>
-            <span style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
-              <span>{p.repo}</span>
-              <span className={`status ${statusTone(p)}`}>{statusLabel(p)}</span>
-            </span>
-            <small>{(p.analysis?.stack || []).slice(0, 3).join(", ") || p.statusMessage || " "}</small>
-          </button>
-        ))}
+      <aside className="rail" aria-label="Projects">
+        <header className="rail-head">
+          <h1>Portfolio</h1>
+          <p className="rail-sub">Codebase feedback, kept per repository.</p>
+          <p className="plate" aria-label={`${projects.length} projects tracked`}>
+            <span className="plate-figure num">{String(projects.length).padStart(2, "0")}</span>
+            <span className="plate-label">projects tracked</span>
+          </p>
+        </header>
+
+        <form className="import" onSubmit={(e) => { e.preventDefault(); if (url && !busy) importRepo(); }}>
+          <label htmlFor="repo-url" className="field-label">Repository URL</label>
+          <input id="repo-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="github.com/you/repo" autoComplete="off" />
+          <button type="button" className="btn btn-primary" onClick={importRepo} disabled={!url || !!busy}>{busy === "Importing" ? "Importing..." : "Import repo"}</button>
+        </form>
+
+        {projects.length === 0 && <p className="rail-empty">Nothing here yet. Paste a repo URL to import your first project.</p>}
+        <ul className="project-list">
+          {projects.map((p) => (
+            <li key={p.id}>
+              <button className={`project${active?.id === p.id ? " on" : ""}`} onClick={() => open(p.id)} aria-current={active?.id === p.id ? "true" : undefined}>
+                <span className="project-top">
+                  <span className="project-name">{p.repo}</span>
+                  <span className={`status ${statusTone(p)}`}>{statusLabel(p)}</span>
+                </span>
+                <span className="project-owner">{p.owner}</span>
+                <span className="project-desc">{p.analysis?.summary || "Not analysed yet."}</span>
+                <span className="project-foot">
+                  <span className="num">{p.fileCount != null ? `${p.fileCount} files` : "no files"}</span>
+                  <time dateTime={p.updated}>{day(p.updated)}</time>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
       </aside>
 
       <main className="main">
         {err && <p className="err" role="alert">{err}</p>}
-        {!active && <p className="meta">Select a project, or import one.</p>}
+
+        {!active && (
+          <section className="empty">
+            <h2>No project open</h2>
+            <p>Select one from the list, or import a repository to read it.</p>
+          </section>
+        )}
+
         {active && (<>
-          <h1>{active.repo}</h1>
-          <p className="meta">{active.owner} {active.branch ? `· ${active.branch}` : ""} {active.sha ? `@ ${active.sha.slice(0, 7)}` : ""} {active.provider ? `· read by ${active.provider}` : ""}</p>
-          <p className="meta"><span className={`status ${statusTone(active)}`}>{statusLabel(active)}</span>{active.updated ? <span> · updated {new Date(active.updated).toLocaleString("en-GB")}</span> : null}</p>
+          <header className="project-head">
+            <h1>{active.repo}</h1>
+            <button className="btn btn-ghost" onClick={sync} disabled={!!busy}>{busy === "Syncing" ? "Syncing..." : "Sync with GitHub"}</button>
+          </header>
+
+          <dl className="facts">
+            <div><dt>Owner</dt><dd>{active.owner}</dd></div>
+            <div><dt>Branch</dt><dd>{active.branch || "n/a"}</dd></div>
+            <div><dt>Commit</dt><dd className="num">{active.sha ? active.sha.slice(0, 7) : "n/a"}</dd></div>
+            <div><dt>Provider</dt><dd>{active.provider || "n/a"}</dd></div>
+            <div><dt>Status</dt><dd><span className={`status ${statusTone(active)}`}>{statusLabel(active)}</span></dd></div>
+            <div><dt>Updated</dt><dd><time dateTime={active.updated}>{time(active.updated)}</time></dd></div>
+          </dl>
+
           {active.error && <p className="err" role="alert">{active.error}</p>}
-          <div className="row"><button className="ghost" onClick={sync} disabled={!!busy}>{busy === "Syncing" ? "Syncing..." : "Sync with GitHub"}</button></div>
-          {note && <p className="meta">{note}</p>}
+          {note && <p className="note">{note}</p>}
 
           {a?.summary ? (<>
-          <h2>Summary</h2><p>{a.summary}</p>
-          <ul className="tags">{(a.stack || []).map((s: string) => <li key={s}>{s}</li>)}</ul>
+            <section className="panel">
+              <h2>Summary</h2>
+              <p>{a.summary}</p>
+              <ul className="tags">{(a.stack || []).map((s: string) => <li key={s}>{s}</li>)}</ul>
+            </section>
 
-          <h2>Is this the vision?</h2>
-          <p><em>{a.inferred_vision}</em></p>
-          <div className="q"><label>Correct it in your own words</label>
-            <textarea value={vision} onChange={(e) => setVision(e.target.value)} /></div>
-          {(a.verify || []).map((q: string) => (
-            <div className="q" key={q}><label>{q}</label>
-              <textarea value={answers[q] ?? ""} onChange={(e) => setAnswers({ ...answers, [q]: e.target.value })} /></div>
-          ))}
-          <button onClick={confirm} disabled={!!busy}>{busy === "Assessing" ? "Assessing..." : "Confirm and reassess"}</button>
+            <section className="panel">
+              <h2>Is this the vision?</h2>
+              <p className="vision">{a.inferred_vision}</p>
+              <div className="q">
+                <label htmlFor="vision">Correct it in your own words</label>
+                <textarea id="vision" value={vision} onChange={(e) => setVision(e.target.value)} />
+              </div>
+              {(a.verify || []).map((q: string, i: number) => (
+                <div className="q" key={q}>
+                  <label htmlFor={`question-${i}`}>{q}</label>
+                  <textarea id={`question-${i}`} value={answers[q] ?? ""} onChange={(e) => setAnswers({ ...answers, [q]: e.target.value })} />
+                </div>
+              ))}
+              <button className="btn btn-primary" onClick={confirm} disabled={!!busy}>{busy === "Assessing" ? "Assessing..." : "Confirm and reassess"}</button>
+            </section>
 
-          <h2>Feedback</h2>
-          {(["strengths", "gaps", "next"] as const).map((k) => (
-            <div key={k}><h3 style={{ margin: ".8rem 0 0", fontSize: ".95rem" }}>{{ strengths: "Working well", gaps: "Missing", next: "Do next" }[k]}</h3>
-              <ul className="plain">{((a.feedback && a.feedback[k]) || []).map((x: string) => <li key={x}>{x}</li>)}</ul></div>
-          ))}
+            <section className="panel">
+              <h2>Feedback</h2>
+              <div className="feedback">
+                {(["strengths", "gaps", "next"] as const).map((k) => (
+                  <div className="feedback-col" key={k}>
+                    <h3>{{ strengths: "Working well", gaps: "Missing", next: "Do next" }[k]}</h3>
+                    <ul className="plain">{((a.feedback && a.feedback[k]) || []).map((x: string) => <li key={x}>{x}</li>)}</ul>
+                  </div>
+                ))}
+              </div>
+            </section>
 
-          <h2>Files ({(active.paths || []).length})</h2>
-          <div className="files">{(active.paths || []).slice(0, 80).map((f: string) => <button key={f} onClick={() => view(f)}>{f}</button>)}</div>
-          {file && <><h3 className="meta">{file.path}</h3><pre>{file.content}</pre></>}
+            <section className="panel">
+              <h2>Files ({(active.paths || []).length})</h2>
+              <ul className="files">{(active.paths || []).slice(0, 80).map((f: string) => <li key={f}><button onClick={() => view(f)}>{f}</button></li>)}</ul>
+              {file && (
+                <div className="file-view">
+                  <h3>{file.path}</h3>
+                  <pre>{file.content}</pre>
+                </div>
+              )}
+            </section>
 
-          {(active.history || []).length > 0 && (<><h2>Earlier readings</h2>
-            {(active.history || []).map((h: any) => <p key={h.at} className="meta">{new Date(h.at).toLocaleDateString("en-GB")} · {h.sha.slice(0, 7)} — {h.summary}</p>)}</>)}
+            {(active.history || []).length > 0 && (
+              <section className="panel">
+                <h2>Earlier readings</h2>
+                <table className="history">
+                  <thead><tr><th scope="col">Date</th><th scope="col">Commit</th><th scope="col">Summary</th></tr></thead>
+                  <tbody>
+                    {(active.history || []).map((h: any) => (
+                      <tr key={h.at}>
+                        <td><time dateTime={h.at}>{day(h.at)}</time></td>
+                        <td className="num">{h.sha.slice(0, 7)}</td>
+                        <td>{h.summary}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            )}
           </>) : <p className="meta">{statusLabel(active) || "No analysis yet."}</p>}
-        </>) }
+        </>)}
       </main>
     </div>
   );
