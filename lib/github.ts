@@ -12,16 +12,30 @@ export function parseRepo(url: string) {
   return { owner: m[1], repo: m[2] };
 }
 
+async function gh(url: string, raw = false): Promise<Response> {
+  const r = await fetch(url, { headers: H(raw), cache: "no-store" });
+  if (r.ok) return r;
+  let message = `${r.status} ${r.statusText}`;
+  try { const j = await r.json(); message = j.message ?? message; } catch {}
+  const limited = (r.status === 403 || r.status === 429) &&
+    (r.headers.get("x-ratelimit-remaining") === "0" || /rate limit/i.test(message));
+  if (limited) {
+    throw new Error(
+      `GitHub rate limit reached. Set GITHUB_TOKEN (a GitHub token with public repo read access) in the environment and retry. ${message}`
+    );
+  }
+  if (r.status === 404) throw new Error(`Not found on GitHub: ${url.replace("https://api.github.com", "")} (private repo? set GITHUB_TOKEN)`);
+  throw new Error(message);
+}
+
 export async function getFile(owner: string, repo: string, path: string) {
-  const r = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${path}`, { headers: H(true), cache: "no-store" });
-  if (!r.ok) throw new Error(`File ${path}: ${r.status}`);
-  return r.text();
+  return (await gh(`https://api.github.com/repos/${owner}/${repo}/contents/${path}`, true)).text();
 }
 
 export async function snapshot(owner: string, repo: string) {
-  const meta = await (await fetch(`https://api.github.com/repos/${owner}/${repo}`, { headers: H(), cache: "no-store" })).json();
+  const meta = await (await gh(`https://api.github.com/repos/${owner}/${repo}`)).json();
   if (!meta.default_branch) throw new Error(meta.message ?? "Repo not found (private? set GITHUB_TOKEN)");
-  const tree = await (await fetch(`https://api.github.com/repos/${owner}/${repo}/git/trees/${meta.default_branch}?recursive=1`, { headers: H(), cache: "no-store" })).json();
+  const tree = await (await gh(`https://api.github.com/repos/${owner}/${repo}/git/trees/${meta.default_branch}?recursive=1`)).json();
   const blobs = (tree.tree ?? []).filter((n: any) => n.type === "blob" && !SKIP.test(n.path) && n.size < 60000);
   const paths: string[] = blobs.map((n: any) => n.path);
   const top = [...paths].sort((a, b) => score(b) - score(a)).slice(0, 24);
