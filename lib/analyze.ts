@@ -28,9 +28,19 @@ export async function analyze(o: {
       content: `Project: ${o.name}\nRepo description: ${o.description || "-"}\nOwner's vision: ${o.vision || "(not given)"}\n${verified ? `Owner's answers:\n${verified}\n` : ""}${o.prev ? `Previous summary: ${o.prev}\n` : ""}\n${ctx}`,
     },
   ]);
-  const m = text.match(/\{[\s\S]*\}/);
-  if (!m) throw new Error("Model returned no JSON");
-  const j = JSON.parse(m[0]);
+  // Strip markdown fences and any prose around the JSON object.
+  const cleaned = text.replace(/```(?:json)?/gi, "").trim();
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start < 0 || end <= start) {
+    throw new Error(`Model (${provider}) returned no JSON: ${cleaned.slice(0, 300)}`);
+  }
+  let j: any;
+  try {
+    j = JSON.parse(cleaned.slice(start, end + 1));
+  } catch {
+    throw new Error(`Model (${provider}) returned invalid JSON: ${cleaned.slice(start, start + 300)}`);
+  }
   const analysis: Analysis = {
     summary: String(j.summary ?? ""), stack: arr(j.stack), inferred_vision: String(j.inferred_vision ?? ""), verify: arr(j.verify),
     feedback: { strengths: arr(j.feedback?.strengths), gaps: arr(j.feedback?.gaps), next: arr(j.feedback?.next) },
